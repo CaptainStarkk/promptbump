@@ -4,14 +4,10 @@ import { BumpPanel } from "./BumpPanel";
 import { cloudModel, detectModel, localModel } from "./firebase";
 import { downloadNano, nanoAvailability, type NanoStatus } from "./nano";
 import {
-  detectMyInfo,
   detectWithRules,
-  loadMyInfo,
   mergeItems,
-  saveMyInfo,
   segmentMasked,
   validateAiFindings,
-  type MyInfo,
   type PiiItem,
 } from "./pii";
 import "./App.css";
@@ -56,8 +52,6 @@ function App() {
   const [localBusy, setLocalBusy] = useState<"" | "answering" | "checking">("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [bump, setBump] = useState<Bump | null>(null);
-  const [myInfo, setMyInfo] = useState<MyInfo>(loadMyInfo);
-  const [showMyInfo, setShowMyInfo] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const nanoReady = nano === "available";
@@ -97,8 +91,8 @@ function App() {
     setInput("");
     push({ kind: "user", id: uid(), text });
 
-    // Layers 1–3 run instantly, with or without on-device AI.
-    let items = mergeItems([], [...detectWithRules(text), ...detectMyInfo(text, myInfo)]);
+    // Layers 1–2 run instantly, with or without on-device AI.
+    let items = mergeItems([], detectWithRules(text));
 
     if (!nanoReady) {
       push({
@@ -115,7 +109,7 @@ function App() {
       const result = await localModel.generateContent(historyPrompt(text));
       push({ kind: "local", id: uid(), text: result.response.text().trim() });
 
-      // Layer 4: context-dependent details, still on the device.
+      // Layer 3: context-dependent details, still on the device.
       setLocalBusy("checking");
       try {
         const found = await detectModel.generateContent(detectPrompt(text));
@@ -170,9 +164,6 @@ function App() {
           </div>
           <div className="top-right">
             <NanoPill status={nano} progress={progress} onDownload={getNano} />
-            <button className="secondary" onClick={() => setShowMyInfo(true)}>
-              My info
-            </button>
           </div>
         </header>
 
@@ -180,8 +171,9 @@ function App() {
           {messages.length === 0 && (
             <div className="empty">
               <p>
-                Chat with the AI on your device. If your message contains private details, PromptBump can hide them
-                before you ask a smarter cloud AI, then put them back in the answer, on your device.
+                Chat with Gemini Nano, the AI built into Chrome on your device. When you want a stronger answer,
+                PromptBump hides your private details, asks the larger Gemini in the cloud, then puts your details
+                back into the reply, on your device.
               </p>
               <button className="secondary" onClick={() => setInput(EXAMPLE)}>
                 Try an example
@@ -203,8 +195,7 @@ function App() {
 
         {noNano && (
           <p className="banner">
-            This browser has no on-device AI, so every message opens Bump mode first. Rules and your saved info hide
-            what they can. Some details may be missed, so please check before sending.
+            This browser has no on-device AI, so every message opens Bump mode first. Rules hide what they can. Some details may be missed, so please check before sending.
           </p>
         )}
 
@@ -227,6 +218,17 @@ function App() {
               {nanoReady ? "Send on device" : "Check in Bump mode"}
             </button>
           </div>
+          <p className="recaptcha-note">
+            This site is protected by reCAPTCHA and the Google{" "}
+            <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+              Privacy Policy
+            </a>{" "}
+            and{" "}
+            <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">
+              Terms of Service
+            </a>{" "}
+            apply.
+          </p>
         </div>
       </div>
 
@@ -240,18 +242,6 @@ function App() {
           onAskGemini={askGemini}
           onRestorePasted={restorePasted}
           onClose={() => setBump(null)}
-        />
-      )}
-
-      {showMyInfo && (
-        <MyInfoDialog
-          info={myInfo}
-          onSave={(info) => {
-            saveMyInfo(info);
-            setMyInfo(info);
-            setShowMyInfo(false);
-          }}
-          onClose={() => setShowMyInfo(false)}
         />
       )}
     </div>
@@ -290,8 +280,8 @@ function MessageView({ m, onOpenBump }: { m: Message; onOpenBump: (b: Bump) => v
       return (
         <div className="hint">
           <span>
-            Found {m.items.length} private detail{m.items.length > 1 ? "s" : ""}. You can ask a smarter cloud AI with
-            them hidden.
+            Found {m.items.length} private detail{m.items.length > 1 ? "s" : ""}. You can ask the larger Gemini in
+            the cloud with them hidden.
           </span>
           <button className="bump-btn" onClick={() => onOpenBump({ original: m.original, items: m.items })}>
             Open Bump mode
@@ -310,6 +300,7 @@ function MessageView({ m, onOpenBump }: { m: Message; onOpenBump: (b: Bump) => v
 }
 
 function CloudResult({ m }: { m: Extract<Message, { kind: "cloud" }> }) {
+  const [restored, setRestored] = useState(false);
   const segments = segmentMasked(m.answer, m.items);
   const hidden = m.items.filter((i) => i.hidden).length;
   const sent = m.items.length - hidden;
@@ -321,35 +312,39 @@ function CloudResult({ m }: { m: Extract<Message, { kind: "cloud" }> }) {
 
   return (
     <div className="result">
-      <div className="cols">
-        <div className="col cloud-col">
-          <span className="where cloud">{label}</span>
-          <p>
-            {segments.map((s, k) =>
-              s.item ? (
-                <span key={k} className="tag">
-                  {s.text}
-                </span>
-              ) : (
-                <span key={k}>{s.text}</span>
-              ),
-            )}
-          </p>
+      <div className={restored ? "col device-col" : "col cloud-col"}>
+        <div className="col-head">
+          <span className={restored ? "where device" : "where cloud"}>
+            {restored ? "Restored on your device" : label}
+          </span>
+          <label className="switch-wrap small-switch">
+            <span>Restore my details</span>
+            <button
+              role="switch"
+              aria-checked={restored}
+              aria-label="Restore my details on this device"
+              className={restored ? "switch device on" : "switch device"}
+              onClick={() => setRestored(!restored)}
+            >
+              <span className="knob" />
+            </button>
+          </label>
         </div>
-        <div className="col device-col">
-          <span className="where device">Restored on your device</span>
-          <p>
-            {segments.map((s, k) =>
-              s.item ? (
-                <mark key={k} className="restored">
-                  {s.item.text}
-                </mark>
-              ) : (
-                <span key={k}>{s.text}</span>
-              ),
-            )}
-          </p>
-        </div>
+        <p>
+          {segments.map((s, k) =>
+            !s.item ? (
+              <span key={k}>{s.text}</span>
+            ) : restored ? (
+              <mark key={k} className="restored">
+                {s.item.text}
+              </mark>
+            ) : (
+              <span key={k} className="tag">
+                {s.text}
+              </span>
+            ),
+          )}
+        </p>
       </div>
       <p className="receipt">
         Receipt: {hidden} detail{hidden === 1 ? "" : "s"} never left your device · {sent} you chose to send
@@ -358,32 +353,5 @@ function CloudResult({ m }: { m: Extract<Message, { kind: "cloud" }> }) {
   );
 }
 
-function MyInfoDialog({ info, onSave, onClose }: { info: MyInfo; onSave: (i: MyInfo) => void; onClose: () => void }) {
-  const [draft, setDraft] = useState(info);
-  const field = (key: keyof MyInfo, label: string, placeholder: string) => (
-    <label>
-      {label}
-      <input value={draft[key]} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
-    </label>
-  );
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <h2>My info</h2>
-        <p className="muted">Always hidden before anything goes to the cloud. Saved only in this browser.</p>
-        {field("name", "Name", "Minjun Kim")}
-        {field("email", "Email", "minjun.kim@example.com")}
-        {field("phone", "Phone", "010-2345-6789")}
-        {field("org", "School or company", "Hanbit University")}
-        <div className="row end">
-          <button className="secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button onClick={() => onSave(draft)}>Save</button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default App;

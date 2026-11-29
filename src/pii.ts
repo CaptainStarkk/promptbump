@@ -2,7 +2,7 @@
 // browser; nothing in this file talks to the network.
 
 export type PiiType = "name" | "email" | "phone" | "url" | "card" | "org" | "place" | "health" | "other";
-export type PiiSource = "rule" | "my info" | "on-device AI" | "you";
+export type PiiSource = "rule" | "on-device AI" | "you";
 
 export interface PiiItem {
   text: string; // exact original text (also the id)
@@ -39,7 +39,7 @@ export const TYPE_LABEL: Record<PiiType, string> = {
   org: "Organization",
   place: "Place",
   health: "Health",
-  other: "Private",
+  other: "Other",
 };
 
 // ---------------------------------------------------------------------------
@@ -84,52 +84,7 @@ export function detectWithRules(text: string): Found[] {
 }
 
 // ---------------------------------------------------------------------------
-// Layer 3: "my info" saved in this browser only
-// ---------------------------------------------------------------------------
-export interface MyInfo {
-  name: string;
-  email: string;
-  phone: string;
-  org: string;
-}
-
-const MY_INFO_KEY = "promptbump.myInfo";
-
-export function loadMyInfo(): MyInfo {
-  try {
-    return { name: "", email: "", phone: "", org: "", ...JSON.parse(localStorage.getItem(MY_INFO_KEY) ?? "{}") };
-  } catch {
-    return { name: "", email: "", phone: "", org: "" };
-  }
-}
-
-export function saveMyInfo(info: MyInfo) {
-  localStorage.setItem(MY_INFO_KEY, JSON.stringify(info));
-}
-
-export function detectMyInfo(text: string, info: MyInfo): Found[] {
-  const entries: [string, PiiType][] = [
-    [info.name, "name"],
-    [info.email, "email"],
-    [info.phone, "phone"],
-    [info.org, "org"],
-  ];
-  const found: Found[] = [];
-  const lower = text.toLowerCase();
-  for (const [value, type] of entries) {
-    const v = value.trim();
-    if (v.length < 2) continue;
-    let i = lower.indexOf(v.toLowerCase());
-    while (i !== -1) {
-      found.push({ text: text.slice(i, i + v.length), type, source: "my info" });
-      i = lower.indexOf(v.toLowerCase(), i + v.length);
-    }
-  }
-  return found;
-}
-
-// ---------------------------------------------------------------------------
-// Layer 4: on-device AI results must quote the original text exactly.
+// Layer 3: on-device AI results must quote the original text exactly.
 // ---------------------------------------------------------------------------
 export function validateAiFindings(text: string, raw: unknown): Found[] {
   const items = (raw as { items?: { text?: unknown; type?: unknown }[] })?.items ?? [];

@@ -48,7 +48,7 @@ export function BumpPanel({
   function hideManual() {
     const value = manual.trim();
     if (!value || !original.includes(value)) {
-      setFixNote(`Couldn't find "${value}" in your message.`);
+      setFixNote(`Couldn't find "${value}" in your message. Select plain words from your message, not placeholders.`);
       return;
     }
     onItemsChange(mergeItems(items, [{ text: value, type: "other", source: "you" }]));
@@ -136,20 +136,84 @@ Use empty lists when nothing applies.`;
         </button>
       </header>
 
+      <section className="preview-box">
+        <h3>
+          What the cloud will see
+          <span className="muted small"> · {hiddenCount} hidden · {items.length - hiddenCount} sent as is</span>
+        </h3>
+        <details className="sent-note">
+          <summary>+ Sent first: a short note so Gemini keeps the placeholders</summary>
+          <p>{PLACEHOLDER_NOTE}</p>
+        </details>
+        <pre className="preview" onMouseUp={pickSelection}>
+          {segmentOriginal(original, items).map((s, k) =>
+            s.item ? (
+              <button
+                key={k}
+                className={s.item.hidden ? "tag inline" : "sent inline"}
+                onClick={() => toggle(s.item!.text)}
+                title={s.item.hidden ? `Hidden. Click to send "${s.item.text}" as is` : "Sent as is. Click to hide"}
+              >
+                {s.item.hidden ? s.item.tag : s.text}
+              </button>
+            ) : (
+              <span key={k}>{s.text}</span>
+            ),
+          )}
+        </pre>
+        <p className="muted small">Click orange to switch · Select text, then press Hide below</p>
+      </section>
+
+      <div className="actions">
+        <button className="cloud" onClick={() => onAskGemini(cloudPrompt)} disabled={busy}>
+          {busy ? "Asking Gemini…" : "Ask Gemini with these hidden"}
+        </button>
+        <button className="secondary" onClick={copyForOtherAi}>
+          {copied ? "Copied! Paste it into any AI" : "Copy for another AI"}
+        </button>
+      </div>
+      {copied && (
+        <section>
+          <h3>Paste the other AI's answer</h3>
+          <textarea
+            rows={4}
+            value={pasted}
+            onChange={(e) => setPasted(e.target.value)}
+            placeholder="We'll put your details back, on your device."
+          />
+          <button onClick={() => onRestorePasted(cloudPrompt, pasted)} disabled={!pasted.trim()}>
+            Restore on my device
+          </button>
+        </section>
+      )}
+
+      <div className="bump-scroll">
       <section>
         <h3>Private details found ({items.length})</h3>
-        {items.length === 0 && <p className="muted">Nothing found. Select text below to hide it yourself.</p>}
+        {items.length === 0 && <p className="muted">Nothing found. Select text in the preview above to hide it yourself.</p>}
         <ul className="items">
           {items.map((i) => (
             <li key={i.text}>
-              <div>
+              <div className="item-text">
                 <span className="type">{TYPE_LABEL[i.type]}</span>
                 <span className="value">{i.text}</span>
+                <span className={i.hidden ? "result hid" : "result sent"}>
+                  {i.hidden ? `→ stays on your device (cloud sees ${i.tag})` : "→ sent as is"}
+                </span>
                 <span className="src">found by {i.source}</span>
               </div>
-              <button className={i.hidden ? "chip hidden" : "chip sent"} onClick={() => toggle(i.text)}>
-                {i.hidden ? `Hidden as ${i.tag}` : "Will be sent"}
-              </button>
+              <label className="switch-wrap">
+                <span>Hide</span>
+                <button
+                  role="switch"
+                  aria-checked={i.hidden}
+                  aria-label={`Hide ${i.text}`}
+                  className={i.hidden ? "switch on" : "switch"}
+                  onClick={() => toggle(i.text)}
+                >
+                  <span className="knob" />
+                </button>
+              </label>
             </li>
           ))}
         </ul>
@@ -157,22 +221,11 @@ Use empty lists when nothing applies.`;
 
       <section>
         <h3>Hide something else</h3>
-        <p className="original" onMouseUp={pickSelection}>
-          {segmentOriginal(original, items).map((s, k) =>
-            s.item ? (
-              <mark key={k} className={s.item.hidden ? "hid" : "sent"}>
-                {s.text}
-              </mark>
-            ) : (
-              <span key={k}>{s.text}</span>
-            ),
-          )}
-        </p>
         <div className="row">
           <input
             value={manual}
             onChange={(e) => setManual(e.target.value)}
-            placeholder="Select text above or type it here"
+            placeholder="Select text in the preview above, or type it"
           />
           <button onClick={hideManual} disabled={!manual.trim()}>
             Hide
@@ -196,53 +249,8 @@ Use empty lists when nothing applies.`;
         {fixNote && <p className="note">{fixNote}</p>}
       </section>
 
-      <section>
-        <h3>What the cloud will see</h3>
-        <pre className="preview">
-          <span className="muted">{PLACEHOLDER_NOTE}</span>
-          {"\n\n"}
-          {segmentOriginal(original, items).map((s, k) =>
-            s.item?.hidden ? (
-              <span key={k} className="tag">
-                {s.item.tag}
-              </span>
-            ) : s.item ? (
-              <mark key={k} className="sent">
-                {s.text}
-              </mark>
-            ) : (
-              <span key={k}>{s.text}</span>
-            ),
-          )}
-        </pre>
-        <p className="muted small">
-          {hiddenCount} hidden · {items.length - hiddenCount} you allowed to send
-        </p>
-      </section>
-
-      <div className="actions">
-        <button className="cloud" onClick={() => onAskGemini(cloudPrompt)} disabled={busy}>
-          {busy ? "Asking Gemini…" : "Ask Gemini with these hidden"}
-        </button>
-        <button className="secondary" onClick={copyForOtherAi}>
-          {copied ? "Copied! Paste it into any AI" : "Copy for another AI"}
-        </button>
       </div>
 
-      {copied && (
-        <section>
-          <h3>Paste the other AI's answer</h3>
-          <textarea
-            rows={4}
-            value={pasted}
-            onChange={(e) => setPasted(e.target.value)}
-            placeholder="We'll put your details back, on your device."
-          />
-          <button onClick={() => onRestorePasted(cloudPrompt, pasted)} disabled={!pasted.trim()}>
-            Restore on my device
-          </button>
-        </section>
-      )}
     </aside>
   );
 }

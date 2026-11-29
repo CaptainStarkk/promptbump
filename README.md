@@ -28,18 +28,17 @@ Rules:
 - `response.inferenceSource` is shown in the UI, so the user always sees where an answer was produced.
 - App Check protects the Gemini API (reCAPTCHA Enterprise in production, debug token on localhost).
 
-### Four layers of detection (all on the device)
+### Three layers of detection (all on the device)
 
 1. Regular expressions: emails, phone numbers, links, card numbers
 2. Pattern rules: names after `Prof.`, `Dr.`, `Dear …,`, `I am …`, `My name is …`; organizations like `… University`
-3. **My info**: details you save once (stored only in this browser's `localStorage`)
-4. Gemini Nano: context-dependent names, organizations, places and health details. Each finding must quote the original text exactly, or it is dropped.
+3. Gemini Nano: context-dependent names, organizations, places and health details. Each finding must quote the original text exactly, or it is dropped.
 
-You can also select text to hide it yourself.
+Anything missed can be hidden by selecting it in Bump mode. PromptBump stores nothing about you: no accounts, no saved profile.
 
 ### Without on-device AI
 
-If the browser cannot run Gemini Nano (mobile, other browsers, low-spec devices), every message goes through Bump mode using layers 1–3, and the user confirms before anything is sent. Raw text is still never sent as is.
+If the browser cannot run Gemini Nano (mobile, other browsers, low-spec devices), every message goes through Bump mode using layers 1–2, and the user confirms before anything is sent. Raw text is still never sent as is.
 
 ## Try it
 

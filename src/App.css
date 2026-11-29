@@ -189,14 +189,12 @@ textarea {
 }
 
 .result {
+  /* Same width rules as chat bubbles (.msg) so answers line up */
+  align-self: flex-start;
+  max-width: 75%;
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
 }
 .col {
   padding: 10px 14px;
@@ -224,7 +222,7 @@ textarea {
   font-size: 0.9em;
   padding: 0 4px;
   border-radius: 4px;
-  background: #1f2937;
+  background: var(--bump);
   color: white;
 }
 mark {
@@ -234,11 +232,13 @@ mark {
 mark.restored {
   background: #bbf7d0;
 }
-mark.sent {
+mark.hid {
   background: #fed7aa;
 }
-mark.hid {
-  background: #e5e7eb;
+mark.sent {
+  background: none;
+  color: inherit;
+  text-decoration: underline dotted #9ca3af;
 }
 
 .divider {
@@ -291,11 +291,23 @@ mark.hid {
   border-left: 3px solid var(--bump);
   background: #fffdfb;
   height: 100vh;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+.bump-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   gap: 18px;
+  padding-right: 4px;
+}
+.preview-box {
+  flex: none;
 }
 .bump h2 {
   margin: 0;
@@ -347,27 +359,60 @@ mark.hid {
   font-size: 11px;
   color: var(--muted);
 }
-.chip {
+.item-text {
+  min-width: 0;
+}
+.items .result {
+  display: block;
   font-size: 12px;
-  padding: 5px 9px;
+  font-weight: 600;
 }
-.chip.hidden {
-  background: #1f2937;
+.items .result.hid {
+  color: var(--bump);
 }
-.chip.sent {
+.items .result.sent {
+  color: #374151;
+}
+.switch-wrap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* iOS-style switch: on (knob right, orange) = hidden, off (grey) = sent as is */
+.switch {
+  position: relative;
+  width: 46px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: #d1d5db;
+  transition: background 0.2s;
+}
+.switch.on {
   background: var(--bump);
 }
-.original {
-  margin: 0 0 8px;
-  padding: 10px;
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  font-size: 14px;
-  line-height: 1.6;
-  white-space: pre-wrap;
+.switch .knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  transition: transform 0.2s;
+}
+.switch.on .knob {
+  transform: translateX(18px);
 }
 .preview {
   margin: 0;
+  max-height: 32vh;
+  overflow-y: auto;
   padding: 10px;
   background: var(--cloud-bg);
   border: 1px solid #bfdbfe;
@@ -376,6 +421,9 @@ mark.hid {
   font-size: 14px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+.bump .row + .row {
+  margin-top: 10px;
 }
 .note {
   margin: 6px 0 0;
@@ -391,32 +439,6 @@ mark.hid {
   margin-top: 8px;
 }
 
-/* My info dialog ---------------------------------------------------------- */
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgb(0 0 0 / 0.3);
-  display: grid;
-  place-items: center;
-}
-.dialog {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  width: min(420px, 92vw);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.dialog h2 {
-  margin: 0;
-}
-.dialog label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-}
 
 @media (max-width: 900px) {
   .layout.with-bump {
@@ -425,7 +447,84 @@ mark.hid {
   .layout.with-bump .main {
     display: none;
   }
-  .cols {
-    grid-template-columns: 1fr;
-  }
+}
+
+/* Clickable parts inside the cloud preview */
+button.inline {
+  display: inline;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: inherit;
+  white-space: normal;
+  cursor: pointer;
+}
+button.inline.tag {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+  background: var(--bump);
+  color: white;
+}
+button.inline.sent {
+  background: none;
+  color: inherit;
+  padding: 0;
+  text-decoration: underline dotted #9ca3af;
+}
+button.inline:hover {
+  outline: 2px solid var(--bump);
+}
+
+.recaptcha-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.recaptcha-note a {
+  color: inherit;
+}
+
+.sent-note {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sent-note summary {
+  cursor: pointer;
+  list-style: none;
+}
+.sent-note summary::-webkit-details-marker {
+  display: none;
+}
+.sent-note[open] summary {
+  margin-bottom: 4px;
+}
+.sent-note p {
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--cloud-bg);
+  border-radius: 6px;
+}
+
+/* Single answer box: cloud view (blue) <-> restored on device (green) */
+.col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.col {
+  transition: background 0.2s;
+}
+.small-switch {
+  font-size: 12px;
+  color: var(--muted);
+}
+.switch.device.on {
+  background: var(--device);
+}
+
+/* Placeholders inside the cloud answer: blue, like the rest of the cloud box */
+.cloud-col .tag {
+  background: #bfdbfe;
+  color: #1e40af;
 }
