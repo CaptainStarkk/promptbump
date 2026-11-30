@@ -101,6 +101,12 @@ export function validateAiFindings(text: string, raw: unknown): Found[] {
 // ---------------------------------------------------------------------------
 // Merge findings into a stable, tagged list
 // ---------------------------------------------------------------------------
+/** Next free placeholder for a type. Items can be removed, so don't just count. */
+function nextTag(items: PiiItem[], type: PiiType): string {
+  const used = items.filter((i) => i.type === type).map((i) => Number(i.tag.match(/_(\d+)\]$/)?.[1] ?? 0));
+  return `[${TAG_PREFIX[type]}_${Math.max(0, ...used) + 1}]`;
+}
+
 export function mergeItems(existing: PiiItem[], found: Found[]): PiiItem[] {
   const items = [...existing];
   const seen = new Set(items.map((i) => i.text.toLowerCase()));
@@ -110,10 +116,53 @@ export function mergeItems(existing: PiiItem[], found: Found[]): PiiItem[] {
     // Skip a finding that is part of an item we already hide, e.g. "Park" inside "Sarah Park".
     if (items.some((i) => i.text.toLowerCase().includes(key))) continue;
     seen.add(key);
-    const n = items.filter((i) => i.type === f.type).length + 1;
-    items.push({ ...f, tag: `[${TAG_PREFIX[f.type]}_${n}]`, hidden: true });
+    items.push({ ...f, tag: nextTag(items, f.type), hidden: true });
   }
   return items;
+}
+
+/** All [start, end) positions of `text` in `original`. */
+function spans(original: string, text: string): [number, number][] {
+  const out: [number, number][] = [];
+  if (!text) return out;
+  let p = original.indexOf(text);
+  while (p !== -1) {
+    out.push([p, p + text.length]);
+    p = original.indexOf(text, p + 1);
+  }
+  return out;
+}
+
+/**
+ * The user hides exactly `text`.
+ * - If it partly overlaps something already hidden (e.g. "kim@" next to
+ *   "minjun.kim"), both are merged into one range, so nothing hidden is exposed.
+ * - Any other item that contains it, sits inside it, or overlaps it is
+ *   replaced, so the user's choice wins over what was found automatically.
+ */
+export function hideExactly(items: PiiItem[], text: string, original: string): PiiItem[] {
+  const target = spans(original, text);
+  if (target.length === 0) return items;
+
+  for (const i of items) {
+    if (!i.hidden || i.text === text) continue;
+    for (const [a, b] of spans(original, i.text)) {
+      for (const [s0, e0] of target) {
+        const overlaps = a < e0 && b > s0;
+        const nested = (a <= s0 && b >= e0) || (a >= s0 && b <= e0);
+        if (overlaps && !nested) {
+          return hideExactly(items, original.slice(Math.min(a, s0), Math.max(b, e0)), original);
+        }
+      }
+    }
+  }
+
+  const touches = (i: PiiItem) =>
+    spans(original, i.text).some(([a, b]) => target.some(([s0, e0]) => a < e0 && b > s0));
+  const kept = items.filter((i) => i.text === text || !touches(i));
+  const existing = kept.find((i) => i.text === text);
+  if (existing) return kept.map((i) => (i === existing ? { ...i, hidden: true } : i));
+  return [...kept, { text, type: "other", source: "you", tag: nextTag(kept, "other"), hidden: true }];
 }
 
 // ---------------------------------------------------------------------------

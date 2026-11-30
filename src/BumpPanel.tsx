@@ -1,13 +1,30 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { fixModel } from "./firebase";
 import {
   mask,
-  mergeItems,
+  hideExactly,
   PLACEHOLDER_NOTE,
   segmentOriginal,
   TYPE_LABEL,
   type PiiItem,
 } from "./pii";
+
+const SHOW_WORDS = /\b(fine|ok|okay|send|show|keep|reveal|unhide|don't hide|do not hide)\b/i;
+
+/**
+ * Words the user typed that point at exact text, e.g. "hide minjun.kim".
+ * Checked in code so a precise instruction never depends on the model's guess.
+ */
+function exactPhrases(said: string, original: string, items: PiiItem[]): string[] {
+  if (SHOW_WORDS.test(said)) return [];
+  const quoted = [...said.matchAll(/["“'‘]([^"”'’]{2,})["”'’]/g)].map((m) => m[1].trim());
+  const tokens = said
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\w@]+|[^\w@]+$/g, ""))
+    .filter((w) => w.length >= 3 && original.includes(w))
+    .filter((w) => /[.@\d_-]/.test(w) || items.some((i) => i.text !== w && i.text.includes(w)));
+  return [...quoted.filter((q) => original.includes(q)), ...tokens];
+}
 
 interface Props {
   original: string;
@@ -34,6 +51,9 @@ export function BumpPanel({
   const [instruction, setInstruction] = useState("");
   const [fixNote, setFixNote] = useState("");
   const [fixing, setFixing] = useState(false);
+  // Blocks a second call right away (state updates only apply on the next render).
+  // Two overlapping calls would make the SDK close the first on-device session.
+  const fixingRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const [pasted, setPasted] = useState("");
 
@@ -51,7 +71,7 @@ export function BumpPanel({
       setFixNote(`Couldn't find "${value}" in your message. Select plain words from your message, not placeholders.`);
       return;
     }
-    onItemsChange(mergeItems(items, [{ text: value, type: "other", source: "you" }]));
+    onItemsChange(hideExactly(items, value, original));
     setManual("");
     setFixNote("");
   }
@@ -63,7 +83,8 @@ export function BumpPanel({
 
   async function applyInstruction() {
     const said = instruction.trim();
-    if (!said) return;
+    if (!said || fixingRef.current) return;
+    fixingRef.current = true;
     setFixing(true);
     setFixNote("");
     try {
@@ -85,8 +106,16 @@ User instruction: "${said}"
 Return JSON with:
 - "hide": tags of detected items the user wants hidden
 - "send": tags of detected items the user is fine sending as they are
-- "add": exact phrases copied from the original message that the user wants hidden and that are not in the list yet
-Use empty lists when nothing applies.`;
+- "add": exact phrases copied from the original message that the user wants hidden and that are not in the list yet. A phrase can be part of a detected item, for example only the name part of an email address
+Use empty lists when nothing applies.
+
+Examples (a different message, for illustration only):
+Message: "Hi, I'm Alex Rivera. Email me at alex.rivera@mail.test or call 555-0100."
+Items: [NAME_1]: Alex Rivera, [EMAIL_1]: alex.rivera@mail.test, [PHONE_1]: 555-0100
+- "keep the email domain, hide only the username" -> {"hide": [], "send": [], "add": ["alex.rivera"]}
+- "the phone number is fine" -> {"hide": [], "send": ["[PHONE_1]"], "add": []}
+- "also hide my last name in the email" -> {"hide": [], "send": [], "add": ["rivera"]}
+- "hide the word Email" -> {"hide": [], "send": [], "add": ["Email"]}`;
       const result = await fixModel.generateContent(prompt);
       const change = JSON.parse(result.response.text()) as { hide?: string[]; send?: string[]; add?: string[] };
 
@@ -96,13 +125,20 @@ Use empty lists when nothing applies.`;
         return items.find((i) => i.tag.slice(1, -1) === r || i.text.toLowerCase() === ref.trim().toLowerCase());
       };
       const toHide = new Set((change.hide ?? []).map(findItem).filter(Boolean).map((i) => i!.text));
-      const toSend = new Set((change.send ?? []).map(findItem).filter(Boolean).map((i) => i!.text));
-      const toAdd = (change.add ?? []).map((t) => t.trim()).filter((t) => t.length >= 2 && original.includes(t));
+      // Never un-hide anything unless the user actually said so ("fine", "send", "keep"...).
+      // A small model can read "only hide X" as "send everything else".
+      const toSend = SHOW_WORDS.test(said)
+        ? new Set((change.send ?? []).map(findItem).filter(Boolean).map((i) => i!.text))
+        : new Set<string>();
+      const toAdd = [
+        ...exactPhrases(said, original, items),
+        ...(change.add ?? []).map((t) => t.trim()).filter((t) => t.length >= 2 && original.includes(t)),
+      ].filter((t, k, all) => all.indexOf(t) === k);
 
       let next = items.map((i) =>
         toSend.has(i.text) ? { ...i, hidden: false } : toHide.has(i.text) ? { ...i, hidden: true } : i,
       );
-      next = mergeItems(next, toAdd.map((text) => ({ text, type: "other" as const, source: "you" as const })));
+      for (const text of toAdd) next = hideExactly(next, text, original);
       onItemsChange(next);
 
       const parts = [
@@ -115,6 +151,7 @@ Use empty lists when nothing applies.`;
     } catch (e) {
       setFixNote(`On-device AI couldn't apply that: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
+      fixingRef.current = false;
       setFixing(false);
     }
   }
@@ -147,15 +184,27 @@ Use empty lists when nothing applies.`;
         </details>
         <pre className="preview" onMouseUp={pickSelection}>
           {segmentOriginal(original, items).map((s, k) =>
-            s.item ? (
+            s.item?.hidden ? (
               <button
                 key={k}
-                className={s.item.hidden ? "tag inline" : "sent inline"}
+                className="tag inline"
                 onClick={() => toggle(s.item!.text)}
-                title={s.item.hidden ? `Hidden. Click to send "${s.item.text}" as is` : "Sent as is. Click to hide"}
+                title={`Hidden. Click to send "${s.item.text}" as is`}
               >
-                {s.item.hidden ? s.item.tag : s.text}
+                {s.item.tag}
               </button>
+            ) : s.item ? (
+              // Plain text (not a button) so part of it can be selected and hidden.
+              <span
+                key={k}
+                className="sent inline"
+                onClick={() => {
+                  if (!window.getSelection()?.toString()) toggle(s.item!.text);
+                }}
+                title="Sent as is. Click to hide all of it, or select part of it"
+              >
+                {s.text}
+              </span>
             ) : (
               <span key={k}>{s.text}</span>
             ),
@@ -237,7 +286,9 @@ Use empty lists when nothing applies.`;
             <input
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && applyInstruction()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.repeat && !e.nativeEvent.isComposing) applyInstruction();
+              }}
               placeholder='Or just say it: "also hide HCI", "the email is fine"'
               disabled={fixing}
             />

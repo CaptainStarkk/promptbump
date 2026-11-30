@@ -528,3 +528,9 @@ button.inline:hover {
   background: #bfdbfe;
   color: #1e40af;
 }
+
+/* "Sent as is" parts in the cloud preview: plain, selectable text */
+.preview span.sent.inline {
+  text-decoration: underline dotted #9ca3af;
+  cursor: text;
+}
