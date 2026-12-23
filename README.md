@@ -6,6 +6,8 @@ You chat with **Gemini Nano, running inside Chrome on your device**. When a mess
 
 Built for the #BuildHybridAI hackathon with **Firebase AI Logic** hybrid inference.
 
+**Demo video:** https://youtu.be/4BDJZsC2leo · **Live app:** https://promptbump-87ec6.web.app
+
 ## Why
 
 Many people already "mask" prompts by hand: they replace their name with `XX`, paste the reply back, and fill the names in again. Knowing that a cloud service is "probably fine" does not remove the unease. PromptBump turns that chore into a visible, controllable step.
